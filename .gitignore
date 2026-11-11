@@ -4,3 +4,4 @@ __pycache__/
 .*.work/
 .superpowers/
 .pytest_cache/
+samples/
