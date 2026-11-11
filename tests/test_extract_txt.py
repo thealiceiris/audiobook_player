@@ -97,3 +97,9 @@ def test_cp1252_file(tmp_path: Path):
     p = tmp_path / "c.txt"
     p.write_bytes(f"Chapter 1\n\nCaf\xe9 {_para(20)}".encode("cp1252"))
     assert "Café" in load_book(p).chapters[0].text
+
+
+def test_bare_numbered_headings():
+    body = _para(30)
+    text = f"I.\n\n{body}\n\nII.\n\n{body}\n\n12\n\n{body}"
+    assert [c.title for c in split_by_headings(text)] == ["I.", "II."]
