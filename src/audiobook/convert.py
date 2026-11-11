@@ -90,6 +90,8 @@ def convert_book(
     should_cancel: Callable[[], bool] = lambda: False,
 ) -> Path:
     path = Path(path)
+    if not path.is_file():
+        raise AudiobookError(f"Couldn't find the file “{path}”.")
     book = load_book(path)
     out_dir = Path(options.out_dir) if options.out_dir else path.parent
     out_dir.mkdir(parents=True, exist_ok=True)

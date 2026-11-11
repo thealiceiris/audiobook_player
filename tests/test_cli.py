@@ -46,3 +46,8 @@ def test_voice_and_speed_passed_through(tmp_path):
     eng = FakeEngine()
     main(["convert", str(_txt(tmp_path)), "--voice", "bm_george", "--speed", "1.2"], engine_factory=lambda: eng)
     assert eng.calls and all(v == "bm_george" and s == 1.2 for _, v, s in eng.calls)
+
+
+def test_missing_file_is_clear_error(tmp_path, capsys):
+    assert main(["convert", str(tmp_path / "nope.epub")], engine_factory=FakeEngine) == 1
+    assert "couldn't find" in capsys.readouterr().err.lower()
