@@ -45,9 +45,14 @@ class KokoroEngine:
 
             warnings.filterwarnings("ignore", category=UserWarning)
             warnings.filterwarnings("ignore", category=FutureWarning)
+            import os
+
+            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+            import torch
             from kokoro import KPipeline
 
-            self._pipelines[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M")
+            device = "mps" if torch.backends.mps.is_available() else "cpu"
+            self._pipelines[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M", device=device)
         return self._pipelines[lang]
 
     def synthesize(self, text: str, voice: str, speed: float) -> np.ndarray:
