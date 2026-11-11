@@ -1,0 +1,123 @@
+import numpy as np
+import pytest
+
+
+class FakeEngine:
+    """Stand-in for KokoroEngine: a 440 Hz tone, 0.01 s per character."""
+
+    sample_rate = 24000
+
+    def __init__(self):
+        self.calls: list[tuple[str, str, float]] = []
+
+    def synthesize(self, text: str, voice: str, speed: float) -> np.ndarray:
+        self.calls.append((text, voice, speed))
+        n = max(1, int(self.sample_rate * 0.01 * len(text)))
+        t = np.arange(n) / self.sample_rate
+        return (0.2 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+
+
+@pytest.fixture
+def fake_engine():
+    return FakeEngine()
+
+
+# ---------- book fixture builders ----------
+import zipfile
+from pathlib import Path
+
+PNG_1PX = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000100e221bc330000000049454e44ae426082"
+)
+
+_XHTML = (
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+    "<head><title>{title}</title></head><body>{body}</body></html>"
+)
+
+
+def make_epub(path: Path, *, encryption_algorithm: str | None = None) -> Path:
+    """Hand-built EPUB3: cover page, copyright page, nav, 3 chapters, cover image."""
+    story = " ".join(["The wind moved over the hills."] * 20)
+    docs = {
+        "cover.xhtml": ("Cover", '<img src="cover.png" alt="cover"/>'),
+        "copyright.xhtml": ("Copyright", "<p>Copyright 2020. All rights reserved.</p>"),
+        "ch1.xhtml": ("One", f"<h1>The Beginning</h1><p>{story}</p><p>A note<sup><a href='#n1'>3</a></sup> here.</p>"
+                             "<aside epub:type='footnote' id='n1'><p>Footnote text secret.</p></aside>"),
+        "ch2.xhtml": ("Two", f"<h1>The Middle</h1><p>{story}</p>"),
+        "ch3.xhtml": ("Three", f"<h2>The End</h2><p>{story}</p>"),
+    }
+    toc = [("ch1.xhtml", "The Beginning"), ("ch2.xhtml", "The Middle"), ("ch3.xhtml", "The End")]
+    nav = ("Contents", '<nav epub:type="toc"><ol>' + "".join(
+        f'<li><a href="{h}">{t}</a></li>' for h, t in toc) + "</ol></nav>")
+    manifest = "".join(
+        f'<item id="{n.split(".")[0]}" href="{n}" media-type="application/xhtml+xml"/>' for n in docs
+    )
+    spine = "".join(f'<itemref idref="{n.split(".")[0]}"/>' for n in docs)
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        '<dc:identifier id="id">urn:uuid:1</dc:identifier><dc:title>The Test Novel</dc:title>'
+        '<dc:creator>Ada Writer</dc:creator><dc:language>en</dc:language>'
+        '<meta name="cover" content="coverimg"/></metadata>'
+        f'<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+        f'<item id="coverimg" href="cover.png" media-type="image/png" properties="cover-image"/>{manifest}</manifest>'
+        f"<spine>{spine}</spine></package>"
+    )
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml",
+                   '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                   '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+                   "</rootfiles></container>")
+        if encryption_algorithm:
+            z.writestr("META-INF/encryption.xml",
+                       '<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+                       'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+                       f'<enc:EncryptionMethod Algorithm="{encryption_algorithm}"/>'
+                       '<enc:CipherData><enc:CipherReference URI="OEBPS/ch1.xhtml"/></enc:CipherData>'
+                       "</enc:EncryptedData></encryption>")
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/nav.xhtml", _XHTML.format(title=nav[0], body=nav[1]))
+        z.writestr("OEBPS/cover.png", PNG_1PX)
+        for name, (title, body) in docs.items():
+            z.writestr(f"OEBPS/{name}", _XHTML.format(title=title, body=body))
+    return path
+
+
+def make_pdf(path: Path, *, outline: bool = False, image_only: bool = False) -> Path:
+    """6-page PDF: running header 'THE BOOK', page-number footers, Chapter 1 on p1, Chapter 2 on p4."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    story = "The river ran past the old mill and on toward the sea, where gulls were wheeling. "
+    for i in range(6):
+        page = doc.new_page()
+        if image_only:
+            page.insert_image(pymupdf.Rect(50, 50, 500, 700), stream=PNG_1PX)
+            continue
+        page.insert_text((72, 40), "THE BOOK", fontsize=9)
+        y = 90
+        if i in (0, 3):
+            page.insert_text((72, y), f"Chapter {1 if i == 0 else 2}", fontsize=16)
+            y += 40
+        lines = (story * 6).split(". ")
+        for j, line in enumerate(lines):
+            if not line.strip():
+                continue
+            text = line.strip() + "."
+            if i == 1 and j == 0:
+                text = "a remark-"
+                page.insert_text((72, y), text, fontsize=11)
+                y += 16
+                text = "able thing happened."
+            page.insert_text((72, y), text, fontsize=11)
+            y += 16
+        page.insert_text((300, 800), str(i + 1), fontsize=9)
+    if outline:
+        doc.set_toc([[1, "Opening", 1], [1, "Middle", 3], [1, "Close", 5]])
+    doc.save(path)
+    return path
