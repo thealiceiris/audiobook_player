@@ -7,7 +7,6 @@ dependencies = [
     "kokoro>=0.9",
     "numpy",
     "soundfile",
-    "ebooklib",
     "beautifulsoup4",
     "lxml",
     "pymupdf",
