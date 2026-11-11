@@ -134,3 +134,58 @@ def make_pdf(path: Path, *, outline: bool = False, image_only: bool = False) -> 
         doc.set_toc([[1, "Opening", 1], [1, "Middle", 3], [1, "Close", 5]])
     doc.save(path)
     return path
+
+
+def make_gutenberg_style_epub(path: Path) -> Path:
+    """One content file holding every chapter (split by anchors), nested NCX, PG header/footer docs."""
+    story = " ".join(["Scrooge walked home through the fog and the dark."] * 40)
+    content = (
+        '<div><h1 id="t1">A CHRISTMAS TALE</h1><h3 id="t2">CHARLES WRITER</h3></div>'
+        '<div id="pref"><h2>PREFACE</h2><p>I have endeavoured in this little book to raise a ghost of an idea.</p></div>'
+        '<div id="toc"><h2>CONTENTS</h2><p>Stave One ... 1</p><p>Stave Two ... 9</p></div>'
+        f'<div id="s1"><h2>STAVE ONE.</h2><h3 id="s1t">MARLEY’S GHOST.</h3><p>{story}</p>'
+        '<div id="ill1"><p>[Illustration: Marley’s Ghost]</p></div></div>'
+        f'<div id="s2"><h2>STAVE TWO.</h2><h3 id="s2t">THE FIRST SPIRIT.</h3><p>{story}</p></div>'
+    )
+    header = "<p>The Project Gutenberg eBook of A Christmas Tale. This ebook is for the use of anyone.</p><p>*** START OF THE PROJECT GUTENBERG EBOOK A CHRISTMAS TALE ***</p>"
+    footer = "<p>*** END OF THE PROJECT GUTENBERG EBOOK A CHRISTMAS TALE ***</p><h2 id='lic'>THE FULL PROJECT GUTENBERG LICENSE</h2><p>Redistribution is subject to the license terms.</p>"
+    docs = {"pg-header": ("h.xhtml", header), "item1": ("c.xhtml", content), "pg-footer": ("f.xhtml", footer)}
+
+    def point(i, label, src, children=()):
+        kids = "".join(children)
+        return f'<navPoint id="n{i}"><navLabel><text>{label}</text></navLabel><content src="{src}"/>{kids}</navPoint>'
+
+    ncx = (
+        '<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>'
+        + point(0, "A Christmas Tale", "h.xhtml", [
+            point(1, "There are several editions of this ebook in the Project Gutenberg collection.", "h.xhtml"),
+            point(2, "A CHRISTMAS TALE", "c.xhtml#t1"),
+            point(3, "CHARLES WRITER", "c.xhtml#t2", [point(4, "PREFACE", "c.xhtml#pref")]),
+            point(5, "CONTENTS", "c.xhtml#toc"),
+            point(6, "STAVE ONE.", "c.xhtml#s1", [point(7, "MARLEY’S GHOST.", "c.xhtml#s1t"),
+                                                 point(8, "Marley’s Ghost", "c.xhtml#ill1")]),
+            point(9, "STAVE TWO.", "c.xhtml#s2", [point(10, "THE FIRST SPIRIT.", "c.xhtml#s2t")]),
+            point(11, "THE FULL PROJECT GUTENBERG LICENSE", "f.xhtml#lic"),
+        ])
+        + "</navMap></ncx>"
+    )
+    manifest = "".join(f'<item id="{i}" href="{n}" media-type="application/xhtml+xml"/>' for i, (n, _) in docs.items())
+    spine = "".join(f'<itemref idref="{i}"/>' for i in docs)
+    opf = (
+        '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier>'
+        '<dc:title>A Christmas Tale</dc:title><dc:creator>Charles Writer</dc:creator></metadata>'
+        f'<manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>{manifest}</manifest>'
+        f'<spine toc="ncx">{spine}</spine></package>'
+    )
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml",
+                   '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                   '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+                   "</rootfiles></container>")
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/toc.ncx", ncx)
+        for _, (name, body) in docs.items():
+            z.writestr(f"OEBPS/{name}", _XHTML.format(title=name, body=body))
+    return path
