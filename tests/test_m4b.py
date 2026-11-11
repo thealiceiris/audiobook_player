@@ -7,11 +7,7 @@ import numpy as np
 from audiobook.m4b import assemble_m4b, encode_chapter, ffprobe_duration
 
 SR = 24000
-# 1x1 transparent PNG
-PNG = bytes.fromhex(
-    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-    "1f15c4890000000d49444154789c6360000002000100e221bc330000000049454e44ae426082"
-)
+from conftest import PNG_1PX as PNG
 
 
 def _tone(seconds: float) -> np.ndarray:
